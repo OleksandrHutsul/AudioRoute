@@ -1,5 +1,10 @@
 # AudioRoute · Android 12+
 
+**0.2.0 experimental** · [Changes](CHANGELOG.md) · [Phase 10 testing](docs/phase10-testing.md) · [Timeout analysis](docs/technical-feasibility.md)
+
+Use `./gradlew -Plab assembleDebug` for AudioRoute Lab alongside a differently signed baseline. The normal build retains the original ID. Stop other routing services before starting. Passive is the default. Playback uses a zero PCM communication player. Recording requires explicit microphone approval and continues in the background until stopped or interrupted. Leave the standalone mic test off during timed trials.
+
+
 Native communication device selector and microphone diagnostic utility. The Samsung baseline confirms different inputs for PUBG and ChatGPT Voice. Whether one app can change the other's input remains unverified.
 
 ## Build and install

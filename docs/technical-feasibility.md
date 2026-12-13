@@ -1,3 +1,37 @@
+# Phase 10 · communication activity and the six-second reset
+
+## Device evidence
+
+The supplied timeout_test.zip was decoded as UTF-16LE. The following times come from 06_live_logcat.txt on the Galaxy S24 FE, locally reported as running AudioRoute 0.1.0 in the foreground with Buds4 Pro. The report of no game interaction and unrestricted battery use comes from the tester.
+
+|Local time|Observation|
+|---|---|
+|13:58:12.250|System UI reports foreground service active|
+|13:58:12.255|AudioRoute UID 10114 requests mode 3|
+|13:58:12.504|AudioService confirms mode 3|
+|13:58:12.549|Broker processes the SCO headset request|
+|13:58:13.257|Communication callback changes earpiece to SCO|
+|13:58:18.260|AudioService reevaluates 3 → 0 with requester android, 6,005 ms after request|
+|13:58:18.462|Mode 0 confirmed|
+|13:58:18.710|AudioRoute requests NORMAL and clears the device|
+|13:58:18.737|System UI reports foreground service inactive|
+
+The service was still foreground when Android began the reset. App cleanup followed by 450 ms. This was an established route, so the baseline five-second initial connection deadline cannot explain the event. The policy snapshot shows Inputs (0). A single snapshot cannot exclude transient clients throughout the six seconds. No evidence in this trace requires a game override.
+
+## AOSP interpretation
+
+In [AudioService](https://android.googlesource.com/platform/frameworks/base/+/master/services/core/java/com/android/server/audio/AudioService.java) inspect CHECK_MODE_FOR_UID_PERIOD_MS (6000), setMode, MSG_CHECK_MODE_FOR_UID and getAudioModeOwnerHandler. A nonprivileged communication request gets a grace period. The delayed check re-evaluates playback and recording activity for the requesting UID. Losing active status can promote another eligible owner or return to Normal. Activity change paths examine voice communication or signalling playback usage and voice communication recording. The delayed check delegates to playback and recording monitors. Exact filtering can differ by code path and build. A game with a different UID does not supply evidence of activity by AudioRoute.
+
+[AudioDeviceBroker](https://android.googlesource.com/platform/frameworks/base/+/0cd20302215515abb58c0d8b3cbe94206486a585/services/core/java/com/android/server/audio/AudioDeviceBroker.java) tracks route-client activity separately and considers mode ownership and active clients. A selected endpoint alone cannot prove ownership. A [foreground service](https://developer.android.com/develop/background-work/services/fgs/service-types) provides execution visibility, not audio priority. Battery exemption does not create playback or recording activity.
+
+**Likely cause:** UID inactivity. Timing and the passive implementation strongly support this. No Samsung internal message ID or complete decision trace proves the exact branch. AOSP reference code is not the shipped Samsung firmware. A reset near six seconds is labelled suspected only. Other possible causes include OEM policy, device changes and competing clients. Same-mode ownership changes can remain invisible.
+
+## Controlled comparison
+
+A uses no stream. B submits PCM16 zeros on a STREAM track with speech content and communication usage, without requesting focus, muting the player or starting capture. Look for its started player, advancing frame counter and stable mode owner together. Neither silence nor the Java play state establishes eligibility. C requests VOICE_COMMUNICATION capture with separate consent and reports silencing. Non-silenced status cannot prove intelligibility. C may disrupt another recorder. Samples are discarded. Keep the separate Diagnostics test off during all three runs.
+
+The service declares specialUse for visible route monitoring on API 34+, adding mediaPlayback for B or microphone for C. These service types do not guarantee policy eligibility or store approval. The service does not continuously reassert mode. If Android rejects all strategies, preserve the trace and report the limitation. No 60-second run of this new build is claimed.
+
 # Feasibility before implementation
 
 ## Evidence from Galaxy S24 FE

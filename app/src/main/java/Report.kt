@@ -6,10 +6,13 @@ import org.json.*
 fun State.report(json:Boolean, permissions:String):String {
     val snapshot=linkedMapOf<String,Any?>(
         "model" to Build.MODEL,"android" to Build.VERSION.RELEASE,"api" to Build.VERSION.SDK_INT,
+        "strategy" to strategy.name,"elapsedMs" to elapsed,"stream" to stream,"lastInterruption" to interruption,
+        "routeVerifiedAtMs" to routeAt,"requestedMode" to requestedMode,"session" to session.ifEmpty { lastSession },
+        "lastRequested" to lastTarget?.let { kind(it.type) },
         "version" to BuildConfig.VERSION_NAME,"mode" to mode,"service" to service,"phase" to phase.name,
         "profiles" to profiles,"permissions" to permissions,"lastVerificationMs" to verifiedAt,
         "requested" to requested?.let { kind(it.type) },"selected" to selected?.let { kind(it.type) },
-        "ownInput" to actual?.let { kind(it.type) },"thirdPartyInput" to "Unknown · verify with ADB",
+        "ownInput" to (capture?:actual)?.let { kind(it.type) },"thirdPartyInput" to "Unknown · verify with ADB",
         "capture" to format,"error" to error)
     val devices=ports.map { p-> mapOf("type" to kind(p.type),"input" to p.input,"output" to p.output,
         "communication" to p.eligible,"advertised" to p.formats) }

@@ -16,7 +16,8 @@ object Keys {
 }
 enum class Phase {
     Idle, Discovering, Connecting, Requested, Selected, Verified, Active,
-    Interrupted, Overridden, Unsupported, Failed, Restoring
+    Interrupted, Overridden, Unsupported, Failed, Restoring, StartingStream, AwaitingRoute, Transition,
+    ModeLost, SuspectedTimeout, StreamFailed, PermissionDenied, Stopped
 }
 enum class Choice { Default, Bluetooth, Phone, Cable, Automatic }
 fun group(type:Int) = when(type) {
@@ -67,19 +68,37 @@ data class State(
     val session:String="",val error:String="",val profiles:String="",
     val testing:Boolean=false,val actual:Port?=null,val preferred:String="System",
     val level:Float=0f,val format:String="",val verifiedAt:Long=0,
+    val strategy:Strategy=Strategy.Passive, val stream:String="Off",
+    val started:Long=0, val elapsed:Long=0, val routeAt:Long=0,
+    val interruption:String="", val lastTarget:Port?=null, val lastSession:String="",
+    val requestedMode:Int?=null, val capture:Port?=null,
     val history:List<Event> = emptyList()
 )
 data class Event(val time:Long,val type:String,val before:Int,val stateMode:Int,val request:String?,
-                 val selected:String?,val verified:String?,val result:String,val error:String,val session:String) {
-    fun fields() = linkedMapOf("timestampMs" to time,"event" to type,"previousMode" to before,
+                 val selected:String?,val verified:String?,val result:String,val error:String,val session:String,val strategy:String,val durationMs:Long,val stream:String) {
+    fun fields() = linkedMapOf("strategy" to strategy,"elapsedMs" to durationMs,"stream" to stream,"timestampMs" to time,"event" to type,"previousMode" to before,
         "mode" to stateMode,"requested" to request,"selected" to selected,"verified" to verified,
         "result" to result,"error" to error,"session" to session)
 }
 fun State.event(previous:Int, type:String, result:String) =
     Event(System.currentTimeMillis(),type,previous,mode,requested?.let { kind(it.type) },
-        selected?.let { kind(it.type) },actual?.let { kind(it.type) },result,error,session)
+        selected?.let { kind(it.type) },(capture?:actual)?.let { kind(it.type) },result,error,session,strategy.name,elapsed,stream)
 fun releaseRequests(device:Boolean, mode:Boolean, clear:()->Unit, normal:()->Unit):List<String> =
     buildList {
         if(device) runCatching(clear).onFailure { add("Device release failed") }
         if(mode) runCatching(normal).onFailure { add("Mode release failed") }
     }
+
+enum class Strategy(val title:String) {
+    Passive("Passive"), Playback("Playback-assisted"), Recording("Recording-assisted")
+}
+
+// Timing is evidence for a hypothesis, never an identity for the owner.
+fun loss(mode:Int, age:Long):Pair<Phase,String> = when {
+    mode==0 && age in 5000L..8000L -> Phase.SuspectedTimeout to
+        "Android returned to Normal near 6 s. Possible inactive communication stream. Confirm via ADB."
+    mode==0 -> Phase.ModeLost to "Android returned to Normal. Mode ownership no longer evident."
+    mode!=3 -> Phase.ModeLost to "System mode changed to $mode. A call or another client may have priority."
+    else -> Phase.Interrupted to "Communication endpoint changed. Owner unknown."
+}
+fun State.timed(now:Long) = if(service) copy(elapsed=(now-started).coerceAtLeast(0)) else this

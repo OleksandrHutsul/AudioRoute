@@ -42,6 +42,28 @@ class Engine(val app:App) {
     private var key=""
     private var reconnect=false
     private var deadline=0L
+    private var modeAt=0L
+    private var lostAt:Long?=null
+    private var stream:SessionStream?=null
+    private val heartbeat=object:Runnable {
+        override fun run() {
+            if(!current.service) return
+            publish(current.timed(SystemClock.elapsedRealtime()))
+            refresh()
+            if(current.service) handler.postDelayed(this,1000)
+        }
+    }
+    fun log(event:String,result:String="") = publish(current,event,result)
+    private val playback=object:AudioManager.AudioPlaybackCallback(){
+        override fun onPlaybackConfigChanged(configs:MutableList<AudioPlaybackConfiguration>) {
+            if(current.service) log("Playback configurations",configs.joinToString { "usage=${it.audioAttributes.usage}" }.ifEmpty{"none visible"})
+        }
+    }
+    private val recording=object:AudioManager.AudioRecordingCallback(){
+        override fun onRecordingConfigChanged(configs:MutableList<AudioRecordingConfiguration>) {
+            if(current.service) log("Recording configurations",configs.joinToString { "source=${it.clientAudioSource} silenced=${it.isClientSilenced}" }.ifEmpty{"none visible"})
+        }
+    }
     private var listed = listOf<AudioDeviceInfo>()
     private val update = Runnable { refresh() }
     private fun schedule() {
@@ -54,12 +76,19 @@ class Engine(val app:App) {
                 override fun onAudioDevicesAdded(addedDevices:Array<out AudioDeviceInfo>) = schedule()
                 override fun onAudioDevicesRemoved(removedDevices:Array<out AudioDeviceInfo>) = schedule()
             },handler)
-            audio.addOnModeChangedListener(app.mainExecutor){ schedule() }
-            audio.addOnCommunicationDeviceChangedListener(app.mainExecutor){ schedule() }
+            audio.addOnModeChangedListener(app.mainExecutor){ mode ->
+                if(current.service) publish(current.copy(mode=mode),"Mode callback",mode.toString())
+                schedule()
+            }
+            audio.addOnCommunicationDeviceChangedListener(app.mainExecutor){ d ->
+                if(current.service) publish(current.copy(selected=d?.port(true)),"Communication callback",d?.let { kind(it.type) }?:"none")
+                schedule()
+            }
         }.onFailure { problem("Audio callbacks unavailable") }
         refresh()
     }
-    fun publish(s:State, event:String="", result:String="") {
+    fun publish(snapshot:State, event:String="", result:String="") {
+        val s=snapshot.timed(SystemClock.elapsedRealtime())
         val prefs=app.prefs.value
         flow.value=if(event.isBlank() || (prefs[Keys.logging]=="Errors" && s.error.isBlank())) s
             else s.copy(history=(listOf(s.event(current.mode,event,result))+s.history).take(prefs[Keys.history]?:100))
@@ -94,13 +123,24 @@ class Engine(val app:App) {
             else problem("Audio discovery failed: ${it.javaClass.simpleName}")
         }
     }
-    fun start(config:Preferences) {
+    fun start(config:Preferences,strategy:Strategy=Strategy.Passive,owner:SessionStream?=null) {
         if(current.service) return
         choice=Choice.valueOf(config[Keys.mode]?:Choice.Bluetooth.name)
         key=config[Keys.device].orEmpty()
         reconnect=config[Keys.reconnect]?:true
         attempted=false
-        publish(current.copy(session=UUID.randomUUID().toString(),service=true,phase=Phase.Discovering,error=""),"Discovering")
+        stream=owner
+        lostAt=null
+        publish(current.copy(session=UUID.randomUUID().toString(),service=true,phase=Phase.Discovering,error="",
+            started=SystemClock.elapsedRealtime(),elapsed=0,strategy=strategy,stream="Off",requestedMode=null,
+            routeAt=0,lastTarget=null,interruption="",requested=null),"Foreground service started")
+        runCatching {
+            audio.registerAudioPlaybackCallback(playback,handler)
+            audio.registerAudioRecordingCallback(recording,handler)
+            playback.onPlaybackConfigChanged(audio.activePlaybackConfigurations.toMutableList())
+            recording.onRecordingConfigChanged(audio.activeRecordingConfigurations.toMutableList())
+        }.onFailure { log("Configuration visibility restricted") }
+        handler.postDelayed(heartbeat,1000)
         refresh()
     }
     private fun reconcile() {
@@ -116,46 +156,85 @@ class Engine(val app:App) {
             if(s.mode!=AudioManager.MODE_NORMAL) return finish(Phase.Overridden,"Audio mode already in use")
             attempted=true
             if(choice==Choice.Automatic) key=p.key
-            publish(s.copy(requested=p,phase=Phase.Connecting,error=""),"Connecting")
+            lostAt=null
+            publish(s.copy(requested=p,lastTarget=p,requestedMode=3,phase=Phase.Connecting,error=""),"Mode request","MODE_IN_COMMUNICATION")
+            modeAt=SystemClock.elapsedRealtime()
             audio.mode=AudioManager.MODE_IN_COMMUNICATION
             modeHeld=true
+            log("Communication device request",kind(p.type))
             deviceHeld=audio.setCommunicationDevice(listed.first { it.id==p.id })
             if(!deviceHeld) return finish(Phase.Failed,"setCommunicationDevice returned false")
-            deadline=SystemClock.elapsedRealtime()+5000
             phase(Phase.Requested,result="setCommunicationDevice accepted")
+            if(s.strategy!=Strategy.Passive) {
+                phase(Phase.StartingStream)
+                try {
+                    val session=stream ?: throw UnsupportedOperationException()
+                    session.start(s.strategy)
+                } catch(e:Exception) {
+                    return when(e) {
+                        is SecurityException -> finish(Phase.PermissionDenied,"Permission denied for communication stream")
+                        is UnsupportedOperationException -> finish(Phase.Unsupported,"Communication stream unsupported")
+                        else -> finish(Phase.StreamFailed,"Could not start ${s.strategy.title} · ${e.javaClass.simpleName}")
+                    }
+                }
+            }
+            deadline=SystemClock.elapsedRealtime()+5000
+            phase(Phase.AwaitingRoute)
             schedule()
             return
         }
-        val established=s.phase==Phase.Active
+        val established=s.phase==Phase.Active || s.phase==Phase.Transition
         when(outcome(listed.any { it.id==target.id },s.selected?.id==target.id && s.mode==AudioManager.MODE_IN_COMMUNICATION,
             established,SystemClock.elapsedRealtime()>=deadline)) {
             Phase.Interrupted -> {
                 if(mayWait(choice,reconnect,true)) {
                     val errors=release()
                     if(errors.isNotEmpty()) return finish(Phase.Failed,errors)
-                    publish(s.copy(requested=null,phase=Phase.Interrupted,error="Disconnected · waiting"),"Disconnected")
+                    publish(current.copy(requested=null,phase=Phase.Interrupted,error="Disconnected · waiting",
+                        interruption="Device disconnected",requestedMode=null),"Disconnected")
                 } else finish(Phase.Interrupted,"Device disconnected")
             }
-            Phase.Overridden -> finish(Phase.Overridden,"Communication device or mode changed")
+            Phase.Overridden -> {
+                val now=SystemClock.elapsedRealtime()
+                val since=lostAt ?: now.also { lostAt=it; phase(Phase.Transition) }
+                if(now-since<900) schedule()
+                else {
+                    val (end,reason)=loss(s.mode,since-modeAt)
+                    finish(end,reason)
+                }
+            }
             Phase.Failed -> finish(Phase.Failed,"Selection or mode not confirmed within 5 seconds")
-            Phase.Selected -> if(!established) {
+            Phase.Selected -> if(s.phase!=Phase.Active) {
+                lostAt=null
                 phase(Phase.Selected)
-                phase(Phase.Active)
+                publish(current.copy(phase=Phase.Active,routeAt=System.currentTimeMillis()),"Route active")
             }
             else -> schedule()
         }
     }
     private fun release():String {
-        val errors=releaseRequests(deviceHeld,modeHeld,{audio.clearCommunicationDevice()},{audio.mode=AudioManager.MODE_NORMAL})
+        val issues=stream?.close().orEmpty()
+        if(deviceHeld) log("Clear communication device")
+        if(modeHeld) log("Release mode","MODE_NORMAL")
+        val errors=issues+releaseRequests(deviceHeld,modeHeld,{audio.clearCommunicationDevice()},{audio.mode=AudioManager.MODE_NORMAL})
         deviceHeld=false
         modeHeld=false
+        publish(current.copy(stream="Off",capture=null),"Cleanup",errors.joinToString().ifEmpty{"released"})
         return errors.joinToString()
     }
     fun finish(end:Phase=Phase.Idle,reason:String="") {
-        if(current.service) phase(Phase.Restoring,reason)
+        handler.removeCallbacks(heartbeat)
+        if(current.service) {
+            phase(Phase.Restoring,reason)
+            runCatching { audio.unregisterAudioPlaybackCallback(playback) }
+            runCatching { audio.unregisterAudioRecordingCallback(recording) }
+        }
         val errors=release()
         val failure=listOf(reason,errors).filter { it.isNotEmpty() }.joinToString()
-        publish(current.copy(service=false,phase=if(errors.isEmpty()) end else Phase.Failed,error=failure),end.name,
+        stream=null
+        publish(current.timed(SystemClock.elapsedRealtime()).copy(service=false,phase=if(errors.isEmpty()) end else Phase.Failed,
+            lastSession=current.session.ifEmpty { current.lastSession },interruption=failure.ifEmpty { current.interruption },
+            error=failure),end.name,
             if(failure.isBlank()) "released" else "stopped")
         publish(current.copy(requested=null,session=""))
         schedule()

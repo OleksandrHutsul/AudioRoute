@@ -96,17 +96,33 @@ fun Choice.title()=when(this){
     fun setMode(c:Choice,port:Port?=null) {
         app.save { it[Keys.mode]=c.name; it[Keys.device]=port?.key.orEmpty() }
     }
+    var experiment by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Strategy.Passive) }
+    var confirm by remember { mutableStateOf(false) }
+    val strategy=if(s.service) s.strategy else experiment
     fun start() {
+        if(strategy==Strategy.Recording && !app.granted(RECORD_AUDIO)) {
+            engine.finish(Phase.PermissionDenied,"Microphone permission needed for recording assistance")
+            return
+        }
         if(!allowed(Build.VERSION.SDK_INT,app.granted(POST_NOTIFICATIONS),app.granted(BLUETOOTH_CONNECT),choice)) {
-            engine.problem("Enable routing permissions in Android settings")
+            engine.finish(Phase.PermissionDenied,"Enable routing permissions in Android settings")
             return
         }
         runCatching {
             context.startForegroundService(Intent(context,RouteService::class.java).putExtra("mode",choice.name)
+                .putExtra("strategy",strategy.name).putExtra("consent",strategy==Strategy.Recording)
                 .putExtra("retry",prefs[Keys.reconnect]?:true).putExtra("key",key))
         }.onFailure { engine.problem("Foreground start rejected") }
     }
     val permission=rememberLauncherForActivityResult(RequestMultiplePermissions()) { engine.refresh(); start() }
+    fun requestStart() {
+        val needs=buildList {
+            if(strategy==Strategy.Recording && !app.granted(RECORD_AUDIO)) add(RECORD_AUDIO)
+            if(Build.VERSION.SDK_INT>=33 && !app.granted(POST_NOTIFICATIONS)) add(POST_NOTIFICATIONS)
+            if(choice in listOf(Choice.Automatic,Choice.Bluetooth) && !app.granted(BLUETOOTH_CONNECT)) add(BLUETOOTH_CONNECT)
+        }
+        if(needs.isEmpty()) start() else permission.launch(needs.toTypedArray())
+    }
     val bluetooth=rememberLauncherForActivityResult(RequestPermission()) { engine.refresh() }
     fun openBluetooth() {
         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
@@ -114,6 +130,11 @@ fun Choice.title()=when(this){
     }
     val icons=listOf(Icons.Outlined.Home,Icons.AutoMirrored.Outlined.List,Icons.Outlined.Info,Icons.Outlined.Settings)
     MaterialTheme(colorScheme=if(dark) dynamicDarkColorScheme(app) else dynamicLightColorScheme(app)) {
+        if(confirm) AlertDialog(onDismissRequest={confirm=false},
+            title={Text("Use the microphone until stopped?")},
+            text={Text("Recording assistance captures and discards audio even in the background or with the screen locked. It can silence game chat. Automatic reconnect may resume capture. Stop from the notification. No audio is saved or sent.")},
+            confirmButton={TextButton(onClick={confirm=false; requestStart()}) { Text("Start microphone session") }},
+            dismissButton={TextButton(onClick={confirm=false}) { Text("Cancel") }})
         Scaffold(bottomBar={
             NavigationBar {
                 titles.forEachIndexed { i,title ->
@@ -126,7 +147,10 @@ fun Choice.title()=when(this){
                 titles.forEach { title -> composable(title) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),
                         verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                        Text(if(title=="Home") "AudioRoute" else title,style=MaterialTheme.typography.headlineSmall)
+                        Text(if(title=="Home") context.applicationInfo.loadLabel(context.packageManager).toString() else title,style=MaterialTheme.typography.headlineSmall)
+                        if(s.service && s.strategy==Strategy.Recording) FilledTonalButton(onClick={engine.finish(Phase.Stopped)}) {
+                            Text(if(s.stream=="Off") "Microphone armed · Stop" else "Microphone in use · Stop")
+                        }
                         if(s.error.isNotEmpty()) Text(s.error,color=MaterialTheme.colorScheme.error)
                         if(s.testing && title!="Diagnostics") FilledTonalButton(onClick={engine.mic.stop()}) { Text("Microphone in use · Stop") }
                         when(title) {
@@ -139,25 +163,28 @@ fun Choice.title()=when(this){
                                 HorizontalDivider()
                                 Heading("Routing · ${s.phase}")
                                 Line("Audio mode",modeName(s.mode))
-                                Line("Requested",s.requested?.label?:"None")
+                                Line(if(s.service)"Requested" else "Last request",(s.requested?:s.lastTarget)?.label?:"None")
                                 Line("Communication",s.selected?.label?:"None")
-                                Line("AudioRoute mic",s.actual?.label?:"Unverified")
-                                Line("Last verified",clock(s.verifiedAt))
+                                Line("AudioRoute mic",(s.capture?:s.actual)?.label?:"Unverified")
+                                Line("Mic verified",clock(s.verifiedAt))
+                                if(s.service || s.lastSession.isNotBlank()) SessionDetails(s)
                                 HorizontalDivider()
                                 Pick("Routing mode",choice.title(),Choice.entries.map { it.title() },!s.service) { setMode(Choice.entries[it]) }
+                                Pick("Experimental strategy",strategy.title,Strategy.entries.map { it.title },!s.service) { experiment=Strategy.entries[it] }
+                                Hint(when(strategy) {
+                                    Strategy.Passive -> "Baseline · no stream. Android may reset the mode after 6 seconds."
+                                    Strategy.Playback -> "Experimental silent speech playback. No microphone or focus request. May affect media quality."
+                                    Strategy.Recording -> "Continuous microphone use until stopped. Can interfere with game chat."
+                                })
                                 if(candidate==null && choice!=Choice.Default)
                                     Hint(if(choice==Choice.Automatic)"Will wait for a compatible headset" else "No matching device. Check Devices or clear your preference.")
                                 Button(modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),
                                     enabled=s.service || candidate!=null || choice==Choice.Automatic,onClick={
-                                        if(s.service) engine.finish()
+                                        if(s.service) engine.finish(Phase.Stopped)
                                         else {
-                                            val needs=buildList {
-                                                if(Build.VERSION.SDK_INT>=33 && !app.granted(POST_NOTIFICATIONS)) add(POST_NOTIFICATIONS)
-                                                if(choice in listOf(Choice.Automatic,Choice.Bluetooth) && !app.granted(BLUETOOTH_CONNECT)) add(BLUETOOTH_CONNECT)
-                                            }
-                                            if(needs.isEmpty()) start() else permission.launch(needs.toTypedArray())
+                                            if(strategy==Strategy.Recording) confirm=true else requestStart()
                                         }
-                                    }) { Text(if(s.service)"Stop routing" else if(choice==Choice.Default)"System manages audio" else "Start ${choice.title().lowercase()}") }
+                                    }) { Text(if(s.service)"Stop routing" else if(choice==Choice.Default)"System manages audio" else "Start ${strategy.title.lowercase()} routing") }
                                 if(!app.granted(BLUETOOTH_CONNECT) && choice.accepts(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
                                     TextButton(onClick={bluetooth.launch(BLUETOOTH_CONNECT)}){Text("Allow Bluetooth profile checks")}
                                 Hint("Nearby devices enables Bluetooth checks. Notifications show the ongoing service and Stop action. Communication may reduce stereo quality.")

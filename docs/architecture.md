@@ -8,17 +8,20 @@ RouteService is unexported, started from a visible action, non-sticky and ends o
 |---|---|
 |31–32|Minimum Android 12. Public communication device API, SCO and BLE port classification, ongoing service.|
 |33|POST_NOTIFICATIONS requested for routing. Adapter LE profile query enabled.|
-|34–36|specialUse type and matching permission. No microphone foreground service.|
+|34–36|specialUse type and matching permission. Playback adds mediaPlayback. Explicit capture adds microphone.|
 |37|Compile and target Android 17. Start only from foreground user action. Hardware and OEM behavior pending.|
 
 ## Permissions
 
 - MODIFY_AUDIO_SETTINGS allows mode and communication selection.
 - BLUETOOTH_CONNECT gates Bluetooth session and adapter profile diagnostics. No scans, location or pairing requests.
-- RECORD_AUDIO is only requested for the test. Android privacy switches and capture priority still apply.
+- RECORD_AUDIO is requested for the foreground test or explicitly confirmed recording assistance. Android privacy switches and capture priority still apply.
+- FOREGROUND_SERVICE_MEDIA_PLAYBACK and FOREGROUND_SERVICE_MICROPHONE apply to the corresponding optional service stream. On API 31–33 only the matching standard type is passed for the assisted strategies. Passive uses no type there.
 - FOREGROUND_SERVICE and FOREGROUND_SERVICE_SPECIAL_USE describe visible route monitoring. POST_NOTIFICATIONS is an app requirement on 33+ so users have access to Stop. Android can permit FGS startup without notification permission. Store submission requires independent review of special use.
 - No internet, broad package visibility, storage permissions or accessibility service.
 
 ## Development roadmap
 
 Verify the paired PUBG trials before changing routing strategy. Exercise manufacturer interruption paths and API 31–37. Review foreground service declaration before store distribution. Add accessibility and translation tests, then evaluate explicit opt-in replay and richer LE telemetry only where exposed.
+
+SessionStream is created by RouteService. The engine borrows it only for the current routing session and clears its reference during finish. Stream transfers run on IO and synchronize with release. Mode requests, state publication and observations run on main. The one-second heartbeat observes selection and elapsed time. It never renews an established mode. Stop on service teardown is idempotent. Hard process death cannot guarantee a final event. The separate Mic test is independent of route assistance and can affect the experiment, so leave it off.

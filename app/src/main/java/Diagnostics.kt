@@ -46,7 +46,7 @@ import kotlinx.coroutines.*
     Pick("Preferred input",requested?.label?:"System",listOf("System")+inputs.map { it.label },!s.testing) {
         requested=inputs.getOrNull(it-1)
     }
-    Line("Actual input",s.actual?.label?:"Unverified")
+    Line("Actual input",(s.capture?:s.actual)?.label?:"Unverified")
     if(s.testing) {
         LinearProgressIndicator(progress={s.level},modifier=Modifier.fillMaxWidth().height(8.dp))
         Hint(s.format)
@@ -54,12 +54,14 @@ import kotlinx.coroutines.*
         if(requested!=null && s.actual!=null && requested?.id!=s.actual.id)
             Text("Android selected a different input",color=MaterialTheme.colorScheme.error)
     }
-    Button(onClick={
+    Button(enabled=!(s.service && s.strategy==Strategy.Recording),onClick={
         if(s.testing) engine.mic.stop()
         else if(app.granted(RECORD_AUDIO)) engine.mic.start(requested)
         else micPermission.launch(RECORD_AUDIO)
     },modifier=Modifier.fillMaxWidth()){Text(if(s.testing)"Stop test" else "Run microphone test")}
     Heading("System")
+    SessionDetails(s)
+    Hint("Other apps’ microphones are unknown. Verify by UID with ADB.")
     Line("Mode",modeName(s.mode))
     Line("Communication",s.selected?.label?:"None")
     Line("Service",if(s.service)"Running · ${s.phase}" else "Stopped")
@@ -81,7 +83,7 @@ import kotlinx.coroutines.*
     Expand("Routing events (${s.history.size})") {
         s.history.forEach {
             Text("${clock(it.time)} · ${it.type}")
-            Hint("${modeName(it.before)} → ${modeName(it.stateMode)} · ${it.request?:"—"} → ${it.selected?:"—"} · mic ${it.verified?:"—"} ${it.result} ${it.error}")
+            Hint("${it.strategy} +${it.durationMs} ms · ${modeName(it.before)} → ${modeName(it.stateMode)} · ${it.request?:"—"} → ${it.selected?:"—"} · mic ${it.verified?:"—"} ${it.result} ${it.error}")
         }
     }
     Heading("Export")
@@ -100,4 +102,13 @@ import kotlinx.coroutines.*
         }){Text("Share text")}
     }
     TextButton(onClick={engine.publish(s.copy(history=emptyList(),verifiedAt=0))}){Text("Clear history")}
+}
+
+@Composable fun SessionDetails(s:State) {
+    Line(if(s.service)"Strategy" else "Last strategy",s.strategy.title)
+    Line("Requested mode",s.requestedMode?.let { modeName(it) }?:"None")
+    Line("Stream",s.stream)
+    Line("Duration","${s.elapsed/1000} s")
+    Line("Route verified",clock(s.routeAt))
+    if(s.interruption.isNotEmpty() && s.interruption!=s.error) Hint("Last interruption · ${s.interruption}")
 }

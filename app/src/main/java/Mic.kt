@@ -13,7 +13,9 @@ class Mic(private val engine:Engine) {
     @SuppressLint("MissingPermission")
     fun start(port:Port?) {
         if(state.testing) return
+        if(state.service && state.strategy==Strategy.Recording) return engine.problem("Stop recording-assisted routing first")
         if(!engine.app.granted(RECORD_AUDIO)) return engine.problem("Microphone permission required")
+        engine.log("Test AudioRecord initializing")
         engine.publish(state.copy(testing=true,actual=null,preferred=port?.label?:"System",
             format="Initializing",error=""),"Test started")
         task=engine.app.scope.launch {
@@ -30,6 +32,7 @@ class Mic(private val engine:Engine) {
                 }
                 r.startRecording()
                 check(r.recordingState==AudioRecord.RECORDSTATE_RECORDING) { "Capture did not start" }
+                engine.log("Test AudioRecord recording")
                 val samples=ShortArray(2400)
                 val format="${r.sampleRate} Hz · ${r.channelCount} channel · PCM16"
                 while(isActive) {
@@ -65,6 +68,6 @@ class Mic(private val engine:Engine) {
             runCatching { r.release() }.onFailure { engine.problem("Recorder release failed") }
         }
         recorder=null
-        engine.publish(state.copy(actual=null,level=0f,testing=false,format=""),"Test stopped")
+        engine.publish(state.copy(actual=null,level=0f,testing=false,format=""),"Test AudioRecord stopped")
     }
 }
