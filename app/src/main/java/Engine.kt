@@ -15,6 +15,7 @@ fun Context.granted(p:String) = checkSelfPermission(p)==0
 class App:Application() {
     val scope = CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     val engine by lazy { Engine(this) }
+    val scanner by lazy { BluetoothCapabilityScanner(this) }
     val prefs by lazy {
         preferences.data.catch { engine.problem("Settings unavailable"); emit(emptyPreferences()) }
             .stateIn(scope,SharingStarted.Eagerly,emptyPreferences())
@@ -35,10 +36,12 @@ class Engine(val app:App) {
     val states = flow.asStateFlow()
     val current get() = flow.value
     val mic = Mic(this)
+    val quality = AudioQualityTestEngine(this)
     private var modeHeld=false
     private var deviceHeld=false
     private var attempted=false
     private var choice=Choice.Default
+    private var requestedProtocol=Protocol.Custom
     private var key=""
     private var reconnect=false
     private var deadline=0L
@@ -126,13 +129,14 @@ class Engine(val app:App) {
     fun start(config:Preferences,strategy:Strategy=Strategy.Passive,owner:SessionStream?=null) {
         if(current.service) return
         choice=Choice.valueOf(config[Keys.mode]?:Choice.Bluetooth.name)
+        requestedProtocol=Protocol.entries.firstOrNull { it.name==config[Keys.protocol] }?:Protocol.Custom
         key=config[Keys.device].orEmpty()
         reconnect=config[Keys.reconnect]?:true
         attempted=false
         stream=owner
         lostAt=null
         publish(current.copy(session=UUID.randomUUID().toString(),service=true,phase=Phase.Discovering,error="",
-            started=SystemClock.elapsedRealtime(),elapsed=0,strategy=strategy,stream="Off",requestedMode=null,
+            started=SystemClock.elapsedRealtime(),elapsed=0,protocol=requestedProtocol.name,strategy=strategy,stream="Off",requestedMode=null,
             routeAt=0,lastTarget=null,interruption="",requested=null),"Foreground service started")
         runCatching {
             audio.registerAudioPlaybackCallback(playback,handler)
@@ -147,7 +151,7 @@ class Engine(val app:App) {
         val s=current
         val target=s.requested
         if(target==null) {
-            val p=s.ports.firstOrNull { it.eligible && choice.accepts(it.type) && (key.isEmpty() || it.key==key) }
+            val p=s.ports.filter { it.eligible && (requestedProtocol==Protocol.Custom || it.type==requestedProtocol.sink) && choice.accepts(it.type) && (key.isEmpty() || it.key==key) }.let { if(requestedProtocol==Protocol.Custom) it.firstOrNull() else it.singleOrNull() }
             if(p==null) {
                 if(!mayWait(choice,reconnect,attempted)) finish(Phase.Unsupported,"No compatible communication device")
                 else if(s.phase!=Phase.Interrupted) phase(Phase.Interrupted,"Waiting for Bluetooth")
@@ -219,10 +223,11 @@ class Engine(val app:App) {
         val errors=issues+releaseRequests(deviceHeld,modeHeld,{audio.clearCommunicationDevice()},{audio.mode=AudioManager.MODE_NORMAL})
         deviceHeld=false
         modeHeld=false
-        publish(current.copy(stream="Off",capture=null),"Cleanup",errors.joinToString().ifEmpty{"released"})
+        publish(current.copy(stream="Off",capture=null,media=null),"Cleanup",errors.joinToString().ifEmpty{"released"})
         return errors.joinToString()
     }
     fun finish(end:Phase=Phase.Idle,reason:String="") {
+        quality.stop("Routing ended")
         handler.removeCallbacks(heartbeat)
         if(current.service) {
             phase(Phase.Restoring,reason)

@@ -7,6 +7,10 @@ import androidx.datastore.preferences.core.*
 
 val Context.preferences by preferencesDataStore("settings")
 object Keys {
+    val protocol = stringPreferencesKey("protocol")
+    val strategy = stringPreferencesKey("strategy")
+    val input = stringPreferencesKey("labInput")
+    val output = stringPreferencesKey("labOutput")
     val theme = stringPreferencesKey("theme")
     val device = stringPreferencesKey("device")
     val mode = stringPreferencesKey("mode")
@@ -72,6 +76,8 @@ data class State(
     val started:Long=0, val elapsed:Long=0, val routeAt:Long=0,
     val interruption:String="", val lastTarget:Port?=null, val lastSession:String="",
     val requestedMode:Int?=null, val capture:Port?=null,
+    val capability:String="Not inspected", val protocol:String="System", val lab:String="",
+    val media:Port?=null, val probeIn:Port?=null, val probeOut:Port?=null, val probing:Boolean=false,
     val history:List<Event> = emptyList()
 )
 data class Event(val time:Long,val type:String,val before:Int,val stateMode:Int,val request:String?,

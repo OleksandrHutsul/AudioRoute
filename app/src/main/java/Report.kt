@@ -5,6 +5,9 @@ import org.json.*
 
 fun State.report(json:Boolean, permissions:String):String {
     val snapshot=linkedMapOf<String,Any?>(
+        "capabilities" to capability,"protocol" to protocol,"lab" to lab,
+        "probeIn" to probeIn?.let { kind(it.type) },"probeOut" to probeOut?.let { kind(it.type) },
+        "serviceOutput" to media?.let { kind(it.type) },"codec" to "Not observable from PCM",
         "model" to Build.MODEL,"android" to Build.VERSION.RELEASE,"api" to Build.VERSION.SDK_INT,
         "strategy" to strategy.name,"elapsedMs" to elapsed,"stream" to stream,"lastInterruption" to interruption,
         "routeVerifiedAtMs" to routeAt,"requestedMode" to requestedMode,"session" to session.ifEmpty { lastSession },

@@ -1,14 +1,10 @@
-# 0.2.0 validation · 13 December 2026
+# Phase 11 validation · 13 December 2026
 
-Clean Gradle 9.4.1 build with JDK 21, API 37 and local offline dependency cache. Equivalent tasks on an online developer machine:
+Clean -Pprotocol build with JDK 21, API 37 and local offline dependency cache. assembleDebug, testDebugUnitTest and assembleDebugAndroidTest succeeded. 79 tasks executed. All 33 host tests passed, zero failures or skips. APK v2 signature and 16 KiB zip alignment verified. SHA-256 2c94a26a7cf15c0635a7c1bdbfd4358af42defadff4fd49147a3cc1c6c9274c3.
 
-    ./gradlew clean -Plab assembleDebug testDebugUnitTest assembleDebugAndroidTest
+Robolectric rendered four screens at API 34. No physical phone or Android emulator was attached. Instrumentation tests compiled only. Neither GATT negotiation, simultaneous stereo and voice nor PUBG compatibility was physically tested in this build.
 
-79 tasks executed successfully. 23 host tests passed, zero failed or skipped. APK v2 signature and 16 KiB zip alignment check passed. Lab APK SHA-256 ca38f0ab9a47755b216d00ba8f6b017536baf28b3ee0e88b40e71b5b239a9277.
-
-Robolectric API 34 simulates platform lifecycle and audio objects. Its stream tests cover startup and release, not physical audio behavior. The Android instrumentation APK compiled but was not run. No Android emulator, connected phone or Bluetooth transport was available. No claim of 60-second persistence, successful screen lock, PUBG capture or audio quality is warranted.
-
-PowerShell parsed Watch-Route.ps1. A local ADB fixture replayed the supplied logs to exercise timing, file capture, address filtering and ZIP generation at 2, 8.1, 20.1 and 65 seconds. These are collector timings, not new device recordings.
+PowerShell replay with archived data exercised collection, redaction, ZIP and parsing at about 2, 8, 20 and 65 seconds. The fixture combined separate snapshots to test script plumbing. It is not a new experiment. Parsing the original PUBG snapshot independently matched UID 10443 to A2DP output and built-in mic. Live authorized JSON pull remains untested.
 
 ## Passing tests
 - AndroidHostTest.persistence
@@ -17,6 +13,7 @@ PowerShell parsed Watch-Route.ps1. A local ADB fixture replayed the supplied log
 - AndroidHostTest.serialization
 - AndroidHostTest.renderScreens
 - AndroidHostTest.automaticWaitAndRelease
+- AndroidHostTest.labReportSeparatesPeerData
 - ModeTest.elapsedStopsAtTermination
 - ModeTest.samsungTimelineIsOnlySuspected
 - ModeTest.passiveIsDefault
@@ -25,6 +22,15 @@ PowerShell parsed Watch-Route.ps1. A local ADB fixture replayed the supplied log
 - PersistenceTest.recordingRequiresExplicitConsentEvenWithPermission
 - PersistenceTest.captureIsReleasedOnStop
 - PersistenceTest.serviceSurvivesActivityStopAndReleasesOnDestroy
+- ProtocolTest.permissionIsNotLackOfHardware
+- ProtocolTest.toneIsolationAndSilentSwitch
+- ProtocolTest.leProfileIsNotAnInput
+- ProtocolTest.noSilentReplacement
+- ProtocolTest.classicMediaCannotCapture
+- ProtocolTest.savedProtocolAndStrategy
+- ProtocolTest.mismatchNeverMatches
+- ProtocolTest.onlyAssignedUuidCounts
+- ProtocolTest.hybridRequiresBothRoles
 - RoutingTest.eventRedaction
 - RoutingTest.timeout
 - RoutingTest.profiles

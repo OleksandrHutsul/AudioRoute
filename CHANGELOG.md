@@ -1,3 +1,10 @@
+# 0.3.0 · Phase 11
+
+- Added protocol and port selection, profile inspection, optional GATT discovery and device-name presets.
+- Added L/R, alternating stereo, sweep, silent switch and stability, local replay and duplex tests.
+- Kept service-owned Playback assistance. Separated requested, selected and measured routes and added game UID evidence to ADB reports.
+- Reorganized Dashboard, Protocol Lab, Routing and Diagnostics. Added the optional protocol debug package.
+
 # 0.2.0 · Phase 10
 
 - Preserved Passive as the default. Added explicit zero-PCM Playback and consent-gated Recording alternatives. Both use a service-owned stream, cancellable nonblocking I/O, mono PCM16 and a supported 48, 44.1 or 16 kHz rate.

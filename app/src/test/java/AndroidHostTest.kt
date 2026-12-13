@@ -21,6 +21,13 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AndroidHostTest {
     private val app get()=RuntimeEnvironment.getApplication() as App
+    @Test fun labReportSeparatesPeerData() {
+        val s=State(capability="LE unicast unknown",lab="mismatch",protocol="Hybrid",probeOut=Port(9,8,"private headset",false,true,false,""))
+        val report=s.report(true,"test")
+        Assert.assertEquals("Hybrid",JSONObject(report).getString("protocol"))
+        Assert.assertFalse(report.contains("private headset"))
+        Assert.assertTrue(report.contains("mismatch"))
+    }
     @Test fun serialization() {
         val s=State(mode=3,history=listOf(State().event(0,"Request","false")))
         val json=JSONObject(s.report(true,"test"))

@@ -47,7 +47,9 @@ class RouteService:Service() {
                 startForeground(21,notification("$label · starting"),types(strategy))
                 check(manager.areNotificationsEnabled() && manager.getNotificationChannel("routing").importance>0)
                 engine.mic.stop()
+                engine.quality.stop("Service starting")
                 engine.start(preferencesOf(Keys.mode to intent.getStringExtra("mode").orEmpty(),
+                    Keys.protocol to intent.getStringExtra("protocol").orEmpty(),
                     Keys.device to intent.getStringExtra("key").orEmpty(),
                     Keys.reconnect to intent.getBooleanExtra("retry",true)),strategy,session)
                 scope.launch {
