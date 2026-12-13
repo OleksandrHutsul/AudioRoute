@@ -13,6 +13,7 @@ class Mic(private val engine:Engine) {
     @SuppressLint("MissingPermission")
     fun start(port:Port?) {
         if(state.testing) return
+        if(state.probing) return engine.problem("Stop the Protocol Lab test first")
         if(state.service && state.strategy==Strategy.Recording) return engine.problem("Stop recording-assisted routing first")
         if(!engine.app.granted(RECORD_AUDIO)) return engine.problem("Microphone permission required")
         engine.log("Test AudioRecord initializing")

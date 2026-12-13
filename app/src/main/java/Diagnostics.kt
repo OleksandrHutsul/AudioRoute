@@ -66,6 +66,13 @@ import kotlinx.coroutines.*
     Line("Communication",s.selected?.label?:"None")
     Line("Service",if(s.service)"Running · ${s.phase}" else "Stopped")
     Hint(s.profiles)
+    Expand("Capabilities and access") {
+        Text(s.capability)
+        Hint("Android controls LE pairing, codec negotiation and connection policy. ADB reports are opt-in via Watch-Route.ps1. No privileged switches.")
+    }
+    Expand("Gaming comparison") {
+        Text("1. Match the headset and ports in Protocol Lab. Capture a game baseline with routing off.\n2. Select Voice, LE or Hybrid and Playback-assisted. Start on Dashboard.\n3. Run Stereo + microphone in Protocol Lab. Stop the test before switching apps.\n4. Open PUBG or another game, enable voice, and collect ADB snapshots while speaking.\n5. Export JSON here. Compare active game UID input AND output with baseline. Verify stereo by listening.")
+    }
     Expand("Ports and permissions") {
         Text("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · API ${Build.VERSION.SDK_INT}")
         Hint(permissions)
@@ -75,7 +82,7 @@ import kotlinx.coroutines.*
         }
     }
     Expand("Test another app") {
-        Text("1. Connect your headset and stop the mic test.\n2. Select Bluetooth communication on Home and start routing.\n3. Switch to PUBG MOBILE, ChatGPT, Discord, Telegram or WhatsApp.\n4. Activate voice chat and collect ADB while speaking.\n5. Return here, review events and export. Repeat without routing.")
+        Text("1. Connect your headset and stop the mic test.\n2. Choose the protocol in Routing and on Dashboard and start routing.\n3. Switch to PUBG MOBILE, ChatGPT, Discord, Telegram or WhatsApp.\n4. Activate voice chat and collect ADB while speaking.\n5. Return here, review events and export. Repeat without routing.")
         Hint("External microphone unknown. Compare the active UID and input via ADB.")
     }
     OutlinedButton(onClick={engine.refresh();engine.publish(engine.current,"Manual refresh")}) {Text("Refresh diagnostics")}
@@ -101,7 +108,7 @@ import kotlinx.coroutines.*
                 .putExtra(Intent.EXTRA_TEXT,s.report(false,permissions)),null)) }.onFailure { engine.problem("Sharing failed") }
         }){Text("Share text")}
     }
-    TextButton(onClick={engine.publish(s.copy(history=emptyList(),verifiedAt=0))}){Text("Clear history")}
+    TextButton(onClick={engine.publish(s.copy(history=emptyList(),verifiedAt=0,lab=""))}){Text("Clear history")}
 }
 
 @Composable fun SessionDetails(s:State) {

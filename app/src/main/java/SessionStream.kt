@@ -14,7 +14,8 @@ class SessionStream(private val engine:Engine, private val scope:CoroutineScope)
     private val lock=Any()
     private fun status(value:String, input:Port?=null) {
         val s=engine.current
-        if(s.stream!=value || s.capture!=input) engine.publish(s.copy(stream=value,capture=input,
+        val media=track?.let { runCatching { it.routedDevice?.port() }.getOrNull() }
+        if(s.stream!=value || s.capture!=input || s.media!=media) engine.publish(s.copy(stream=value,capture=input,media=media,
             verifiedAt=if(input!=null && s.capture!=input) System.currentTimeMillis() else s.verifiedAt),"Stream",value)
     }
     @SuppressLint("MissingPermission")

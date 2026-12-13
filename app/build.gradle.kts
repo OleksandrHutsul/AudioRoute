@@ -8,12 +8,13 @@ android {
     defaultConfig {
         applicationId = "com.oleksandrhutsul.audioroute"
         val lab = providers.gradleProperty("lab").isPresent
-        if (lab) applicationIdSuffix = ".lab"
-        manifestPlaceholders["appLabel"] = if (lab) "AudioRoute Lab" else "AudioRoute"
+        val protocol = providers.gradleProperty("protocol").isPresent
+        if (protocol) applicationIdSuffix = ".protocol" else if (lab) applicationIdSuffix = ".lab"
+        manifestPlaceholders["appLabel"] = if (protocol) "AudioRoute Protocol" else if (lab) "AudioRoute Lab" else "AudioRoute"
         minSdk = 31
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     testOptions.unitTests.isIncludeAndroidResources = true
